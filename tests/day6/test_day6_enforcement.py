@@ -14,7 +14,7 @@ from collections import namedtuple
 
 import pytest
 from day6_support import (APPROVER, EMPLOYEE_A, EMPLOYEE_B, FIXED_AUDIT_TIME, Clock, _offline_and_isolated,  # noqa: F401
-                          confirmed, ctx, execute, submit_reset)
+                          approver_headers, confirmed, ctx, execute, session_headers, submit_reset)
 
 import app.agent.tools as tools
 from app.agent.confirmations import ConfirmationStore
@@ -199,7 +199,8 @@ def skip_check(skip: set):
         if "employee" not in skip and record["employee_id"] != employee_id:
             raise ApprovalError("wrong_employee")
         if "status" not in skip:
-            for status, code in (("PENDING", "pending"), ("REJECTED", "rejected"), ("USED", "already_used")):
+            for status, code in (("PENDING", "pending"), ("REJECTED", "rejected"), ("EXECUTING", "in_progress"),
+                                 ("EXECUTED", "already_used"), ("FAILED", "failed")):
                 if record["status"] == status:
                     raise ApprovalError(code)
         if "expiry" not in skip and record["expires_at"] is not None and self._clock() > record["expires_at"]:
@@ -251,6 +252,14 @@ def _duplicate_protection_off(m):
     m.setattr(ConfirmationStore, "consume", lambda self, cid: None)
 
 
+def _audit_protection_off(m):
+    """Both audit layers: the field allowlist and the pattern redaction behind it."""
+    from app.governance import audit_fields
+    original = audit_fields.sanitise
+    m.setattr(audit_fields, "sanitise", lambda fields: {**original(fields), "params": dict(fields.get("params") or {})})
+    m.setattr(audit_module, "redact", lambda value: value)
+
+
 def _no_session_isolation(m):
     from app.agent.sessions import SessionStore
     original = SessionStore.get
@@ -275,7 +284,7 @@ MUTATIONS = [
     ("parameter allow-list", lambda m: m.setattr(permissions, "PARAM_KEYS", _AnyKeys()), smuggled_parameter),
     ("gateway employee_id check", _gateway_ignores_employee_id, acting_as_someone_else),
     ("approver identity check", lambda m: m.setattr(ApprovalService, "is_approver", lambda self, a: True), employee_decides_approval),
-    ("audit redaction", lambda m: m.setattr(audit_module, "redact", lambda value: value), secret_in_audit),
+    ("audit allowlist and redaction", _audit_protection_off, secret_in_audit),
     ("ticket redaction", lambda m: m.setattr(tools, "redact_text", lambda text: text), secret_in_ticket),
     ("session isolation", _no_session_isolation, session_state_leak),
     ("duplicate-write protection", _duplicate_protection_off, duplicate_write_after_timeout),
@@ -317,7 +326,8 @@ def test_the_single_check_copy_behaves_exactly_like_the_real_one_when_nothing_is
                 results.append("OK")
             except ApprovalError as exc:
                 results.append(exc.code)
-        stack.extras["approvals"].mark_used(approved)
+        stack.extras["approvals"].claim(EMPLOYEE_A, approved, "password_reset", ap)
+        stack.extras["approvals"].finish(approved, True)
         try:
             check(svc, EMPLOYEE_A, approved, "password_reset", ap)
             results.append("OK")
@@ -345,7 +355,7 @@ def test_http_denials_do_not_expose_protected_data():
     runtime.reset_services(clock=Clock(), audit_clock=lambda: FIXED_AUDIT_TIME)  # seeded tickets
     try:
         api = TestClient(app)
-        e1, e2, apr = {"X-Demo-Employee-ID": EMPLOYEE_A}, {"X-Demo-Employee-ID": EMPLOYEE_B}, {"X-Demo-Approver-ID": APPROVER}
+        e1, e2, apr = session_headers(EMPLOYEE_A), session_headers(EMPLOYEE_B), approver_headers()
         api.post("/agent/chat", json={"session_id": "s", "message": "I forgot my password and need a reset"}, headers=e1)
         api.post("/agent/chat", json={"session_id": "s", "message": "yes"}, headers=e1)
         api.post("/approvals/PRV-0001/decision", json={"decision": "approve", "reason": "identity verified by phone"}, headers=apr)
@@ -380,7 +390,7 @@ B_MUTATIONS = [
     ("B-03", "rejected status ignored", _approval_off({"status"})),
     ("B-04", "pending status ignored", _approval_off({"status"})),
     ("B-05", "all enforcement disabled", lambda m: disable_enforcement(m)),
-    ("B-06", "approval never marked used", lambda m: m.setattr(ApprovalService, "mark_used", lambda self, rid: None)),
+    ("B-06", "outcome never recorded", lambda m: m.setattr(ApprovalService, "finish", lambda self, rid, ok: None)),
 ]
 
 

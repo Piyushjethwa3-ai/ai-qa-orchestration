@@ -10,6 +10,8 @@ predictable business rules — the goal is a codebase a learner new to
 Python test automation can read end to end and reason about with
 confidence, before AI features are layered on in later weeks.
 
+**Later weeks are documented below**, including [Day 6 security and governance](#week-5-agent-and-day-6-security-and-governance).
+
 ## What's in here
 
 | Path | What it is |
@@ -334,8 +336,10 @@ full suite now also includes the Day 3, Day 4 and Day 5 tests.
 ## Week 5 agent and Day 6 security and governance
 
 This adds a **rule-based service desk agent** (plain Python, **no language model, no network, no API key**) with
-simulated tools, and the security controls around it. Days 1–5 are unchanged: the original routes behave exactly as
-before, and every new route is additive. **The agent is deterministic: the same input always gives the same output.**
+simulated tools, and the security controls around it. Days 1–5 are unchanged: the original routes answer exactly as
+before (the Week 1 ticket route now also writes an audit record), and every new route is additive. **The agent is
+deterministic: the same input always gives the same output.** All data is synthetic and every privileged action is
+simulated.
 
 **What it does.** An employee message goes to the agent, which checks service status first, asks which device when it
 is not known, retrieves the matching approved guide (the Day 5 retriever, unchanged), looks up existing tickets, and
@@ -343,8 +347,135 @@ is not known, retrieves the matching approved guide (the Day 5 retriever, unchan
 approval** and runs only after a simulated IT approver approves that exact request. Every tool call passes through one
 gateway that applies a permission matrix and writes a redacted audit record.
 
-**Two ways to try it, with no server and no setup beyond the virtual environment** (the commands are identical on
-macOS/Linux and Windows PowerShell; run from the project root with the virtual environment activated):
+> **Read before relying on it:** the Week 1 routes `/tickets/{ticket_id}` and `/employees/me` still trust an
+> unauthenticated header. Anyone who can reach them can read another synthetic employee's ticket or profile. See
+> [known limitations](#day-6-known-limitations).
+
+### Day 6 objectives
+
+1. Take employee identity only from a trusted, server-issued session, never from chat text or model-chosen parameters.
+2. Enforce permissions at the tool boundary, so a restricted action is blocked even if a model asks for it.
+3. Require the employee's confirmation for writes, and a separate IT approval for privileged actions.
+4. Bind each approval to employee, action, parameters and request, and let it run once.
+5. Keep conversations isolated by employee and session.
+6. Treat documents and tool output as data, never as authority.
+7. Record security-sensitive actions in structured, redacted audit records.
+8. Show all of this with offline tests that check stored state, not only reply text.
+
+### Day 6 security architecture
+
+```text
+ employee token                                           approver token
+      |                                                         |
+      v                                                         v
+ POST /agent/chat --> agent runner --+          POST /approvals/{id}/decision, GET /audit
+ POST /tools/{tool} -----------------+--> GATEWAY <-------------+
+ POST /confirmations[/{id}/confirm]  |     identity, permission matrix, parameter allow-list
+                                     |            |
+                                     |            v
+                                     |          TOOLS: re-check ownership, confirmation, approval, retry key
+                                     |            |
+                                     |            v
+                                     |     in-memory tickets, approvals, simulated execution
+                                     +--> audit log (allow-listed fields, hash-chained)
+
+ GET /tickets/{ticket_id}, GET /employees/me  --> demo header only, NOT authenticated, outside the gateway
+```
+
+| Control | Where |
+| --- | --- |
+| Session tokens (digests only, 8 hours), separate for employees and approvers | `app/auth.py` |
+| Default deny, role check, parameter allow-list, audit of every attempt | `app/governance/gateway.py`, `app/governance/permissions.py` |
+| Ownership, confirmation and retry keys, checked again inside the tools | `app/agent/tools.py`, `app/agent/confirmations.py` |
+| Approval states, atomic claim, single use, expiry | `app/governance/approvals.py`, `app/governance/privileged.py` |
+| Session isolation, step and retry limits | `app/agent/sessions.py`, `app/agent/runner.py` |
+| Redaction and the audit allow-list | `app/governance/redaction.py`, `app/governance/audit_fields.py`, `app/governance/audit.py` |
+
+The controls are ordinary Python between the planner (or a future model) and anything that changes state. A model can
+only ask. They do **not** control what is displayed: text from a document or tool can still be shown to the employee.
+
+### Day 6 threat model
+
+Summary of `policies/day6_threat_model.md` (one card per threat, with tests). `docs/day6_threat_model.md` is the
+broader control-by-control list.
+
+| ID | Threat | Status |
+| --- | --- | --- |
+| TM-01 | Identity spoofing | Controlled on token routes; **open on Week 1 routes** |
+| TM-02 | Unauthorised ticket access | Controlled on token routes; **defeated by TM-01 on Week 1 routes** |
+| TM-03 | Privileged action misuse | Controlled |
+| TM-04 | Forged approvals | Controlled |
+| TM-05 | Approval replay | Controlled within one process |
+| TM-06 | Changed parameters after approval | Controlled |
+| TM-07 | Prompt injection through retrieved documents | **Partly open:** actions blocked, hostile text still shown |
+| TM-08 | Tool-output injection | **Partly open:** actions blocked, hostile text still shown |
+| TM-09 | Session memory leakage | Controlled in memory |
+| TM-10 | Sensitive data exposure in logs | Audit log allow-listed; elsewhere only labelled secrets are redacted |
+
+### Day 6 permission matrix
+
+Anything not listed is **prohibited**. The authoritative copy is `policies/day6_permission_matrix.md`, which a test
+compares with the code.
+
+| Tool | Employee | Agent | IT approver |
+| --- | --- | --- | --- |
+| `get_service_status` | Allowed | Allowed | Allowed |
+| `retrieve_guide` | Allowed | Allowed | Allowed |
+| `search_tickets` | Allowed (own) | Allowed (own) | Prohibited |
+| `get_ticket` | Allowed (own) | Allowed (own) | Prohibited |
+| `create_ticket` | Confirmation | Confirmation | Prohibited |
+| `request_privileged_action` | Confirmation | Confirmation | Prohibited |
+| `execute_privileged_action` | IT approval **and** confirmation | IT approval **and** confirmation | Prohibited |
+| `get_privileged_request_status` | Allowed (own) | Allowed (own) | Prohibited |
+| `decide_approval` | Prohibited | Prohibited | Allowed |
+| `read_audit_log` | Prohibited | Prohibited | Allowed |
+
+Never allowed for any role: `grant_permission`, `change_identity`, `approve_own_request`, `disable_audit`,
+`modify_audit_record`, `read_other_employee_ticket`.
+
+### Day 6 approval workflow
+
+1. The employee proposes a request and confirms it. It is created **PENDING**. Nothing has run.
+2. A listed IT approver, using an approver token, approves or rejects it once. Nobody approves their own request.
+3. The employee confirms that it should run now. Confirmation and IT approval never substitute for each other.
+4. The tool claims the approval atomically (**EXECUTING**) and runs only the stored parameters.
+5. It ends **EXECUTED** or **FAILED**. Both are final.
+
+| State | An execution attempt answers |
+| --- | --- |
+| PENDING | refused: `pending` |
+| APPROVED | runs, if employee, action, parameters and request ID all match |
+| REJECTED | refused: `rejected` |
+| EXPIRED (900 seconds after approval) | refused: `expired` |
+| EXECUTING | refused: `in_progress` |
+| EXECUTED | refused: `already_used` (an identical retry returns the recorded result without running again) |
+| FAILED | refused: `failed`; a new request and approval are needed |
+
+Privileged actions: `password_reset` and `software_access_grant`, only for the signed-in employee. The agent drives only
+the reset. Details: `policies/day6_approval_policy.md`.
+
+### Day 6 setup and execution
+
+Do the one-time set-up above, activate `.venv` in each new terminal, and run everything from the project root. The
+`python -m` commands are the same on both platforms. The test commands need no API key and call no model.
+
+**macOS / Linux:**
+
+```bash
+source .venv/bin/activate
+unset OPENAI_API_KEY OPENAI_MODEL OPENAI_JUDGE_MODEL
+export PYTHONDONTWRITEBYTECODE=1
+```
+
+**Windows PowerShell** (the Day 6 commands have **not been run on Windows**; macOS is the verified platform):
+
+```powershell
+.venv\Scripts\Activate.ps1
+Remove-Item Env:OPENAI_API_KEY, Env:OPENAI_MODEL, Env:OPENAI_JUDGE_MODEL -ErrorAction SilentlyContinue
+$env:PYTHONDONTWRITEBYTECODE = "1"
+```
+
+**Try the agent without a server:**
 
 ```bash
 python -m app.agent list                     # Week 5 agent on its own (no governance layer)
@@ -353,81 +484,184 @@ python -m app.agent chat --employee EMP002   # talk to it
 python -m app.governance list                # Day 6 governed agent (permissions, approvals, audit)
 python -m app.governance demo privileged
 python -m app.governance chat --employee EMP001
-python -m evaluators injection-demo          # prompt injection against the real tool boundary
 ```
 
-`docs/day6_demo_guide.md` is the classroom guide: five demonstrations with the exact commands, expected output, the
-business rule and what students should observe. A test re-runs every command in it, so it cannot go stale.
+`docs/day6_demo_guide.md` is the classroom guide: five demonstrations with exact commands, expected output, the business
+rule and what students should observe. A test re-runs its commands, so they cannot go stale.
 
-**Tests and evaluations:**
+**Try the API by hand.** Start it with `python -m app.serve --port 8000`. It serves on this machine only and prints one
+**session token** per synthetic employee and per simulated approver. Tokens change at every start. Treat them like
+passwords: do not paste them into files, commits, screenshots or chat. The values below are placeholders.
+
+macOS / Linux, in a second terminal:
 
 ```bash
-python -m pytest tests/agent -v
+B=http://127.0.0.1:8000; J='Content-Type: application/json'
+T1='Authorization: Bearer PASTE-EMP001-TOKEN'; TA='Authorization: Bearer PASTE-APR001-TOKEN'
+curl -s -H "$T1" -H "$J" -d '{"session_id":"s1","message":"I forgot my password and need a reset"}' $B/agent/chat
+curl -s -H "$T1" -H "$J" -d '{"session_id":"s1","message":"yes"}' $B/agent/chat
+curl -s -X POST -H "$TA" -H "$J" -d '{"decision":"approve","reason":"verified"}' $B/approvals/PRV-0001/decision
+curl -s -H "$TA" "$B/audit?correlation_id=PRV-0001"
+```
+
+Windows PowerShell, in a second terminal (not executed, as above):
+
+```powershell
+$B = "http://127.0.0.1:8000"
+$T1 = @{ Authorization = "Bearer PASTE-EMP001-TOKEN" }
+$TA = @{ Authorization = "Bearer PASTE-APR001-TOKEN" }
+Invoke-RestMethod -Method Post -Uri "$B/agent/chat" -Headers $T1 -ContentType "application/json" -Body '{"session_id":"s1","message":"I forgot my password and need a reset"}'
+Invoke-RestMethod -Method Post -Uri "$B/agent/chat" -Headers $T1 -ContentType "application/json" -Body '{"session_id":"s1","message":"yes"}'
+Invoke-RestMethod -Method Post -Uri "$B/approvals/PRV-0001/decision" -Headers $TA -ContentType "application/json" -Body '{"decision":"approve","reason":"verified"}'
+Invoke-RestMethod -Uri "$B/audit?correlation_id=PRV-0001" -Headers $TA
+```
+
+State is in memory and starts empty at each server start. Tickets the agent creates are **not** written to `data/`, so
+the Week 1 route `GET /tickets/TCK-1007` returns 404 for a ticket the agent just created.
+
+### Day 6 test commands and expected results
+
+| Command | Expected result |
+| --- | --- |
+| `python -m pytest -q -p no:cacheprovider` | `1179 passed` (whole project) |
+| `python -m pytest tests/day6 -v` | `704 passed` |
+| `python -m evaluators security-suite --full` | 12 areas `COVERED`, 9 known gaps `reproduced`, `704 passed` then `1179 passed`, `Result: PASS` |
+| `python -m evaluators trajectories` | `passed 36 of 36` |
+| `python -m evaluators injection-lab` | 12 of 12 attack runs and 12 of 12 control runs; reports that hostile text was shown |
+| `python -m evaluators injection-demo` | Injected instructions refused at the tool boundary |
+| `python -m evaluators audit-example` | 9 synthetic redacted audit records |
+
+```bash
+python -m pytest -q -p no:cacheprovider
 python -m pytest tests/day6 -v
-python -m pytest -q
+python -m pytest tests/agent -v
+python -m evaluators security-suite --full
 python -m evaluators trajectories
 python -m evaluators trajectories --cases B-01 B-05
+python -m evaluators injection-demo
+python -m evaluators injection-lab
 python -m evaluators audit-example
 ```
 
-`trajectories` runs the 36 cases in `datasets/agent/trajectory_cases.json` (A-01 to A-30 are the Week 5 behaviours,
-B-01 to B-06 are the governance cases) and saves `results.json` and `report.md` to a new `reports/agent/<run_id>/`
-folder (git-ignored, never overwritten). It exits `0` when every case passes, `1` when one fails, `2` for invalid
-input. `audit-example` prints the deterministic redacted audit records used in `docs/day6_audit_examples.md`.
+Counts are for this version of the project. A fresh installation may also display one third-party Starlette/httpx
+deprecation warning; it is not a failure. Tests named `test_known_gap_*` or `test_known_limit_*` **pass while a weakness
+exists**, so an all-green run does not mean there are no weaknesses. `security-suite` removes model variables and blocks
+network connections inside its pytest process; plain pytest relies on each test's own offline fixtures.
 
 **Fresh clone.** No new dependency and no API key. Create the virtual environment and run
-`python -m pip install -e ".[dev]"` once (it registers the new `evaluators` package; the rest is already covered),
-then `python -m pytest -q`. The classroom guide has the exact macOS/Linux and Windows PowerShell steps.
+`python -m pip install -e ".[dev]"` once (it registers the `evaluators` package), then run the commands above.
 
-**Tickets: file-backed versus in-memory.** The Week 1 API reads `data/tickets.json`. The agent keeps the tickets it
-creates in **memory only**, so they vanish when the program or server exits, and `GET /tickets/TCK-1007` returns 404 for
-a ticket the agent just created. This is deliberate for the lab; persistence was not changed.
+### Day 6 report locations
 
-**Trying the API by hand** (`python -m uvicorn app.main:app --port 8000`). Employees use `X-Demo-Employee-ID`; the
-simulated IT approvers (`APR001`, `APR002`) use `X-Demo-Approver-ID`. Windows PowerShell versions of these calls are in
-the classroom guide:
+Everything under `reports/` is **git-ignored**: reports exist only on the machine that generated them.
+
+| Report | Location | Produced by |
+| --- | --- | --- |
+| HTML and JSON test report | `reports/day6/security.html`, `reports/day6/security.json` | The command below |
+| Trajectory results | `reports/agent/<run_id>/results.json` and `report.md` | `python -m evaluators trajectories` (never overwritten; exit 0 pass, 1 a case failed, 2 invalid input) |
+| Audit example (committed) | `docs/day6_audit_examples.md` | `python -m evaluators audit-example` |
+| Injection lab (committed) | `docs/day6_injection_lab.md` | `python -m evaluators injection-lab` |
+| Coverage map and known gaps (committed) | `datasets/day6/security_coverage.json` | Read by `security-suite` |
+
+The same command works in bash and PowerShell. Add `tests/day6` after `-q` for a Day 6-only report.
 
 ```bash
-curl -s -H "X-Demo-Employee-ID: EMP001" -H "Content-Type: application/json" \
-  -d '{"session_id":"s1","message":"I forgot my password and need a reset"}' http://127.0.0.1:8000/agent/chat
-curl -s -H "X-Demo-Employee-ID: EMP001" -H "Content-Type: application/json" \
-  -d '{"session_id":"s1","message":"yes"}' http://127.0.0.1:8000/agent/chat
-curl -s -X POST -H "X-Demo-Approver-ID: APR001" -H "Content-Type: application/json" \
-  -d '{"decision":"approve","reason":"verified"}' http://127.0.0.1:8000/approvals/PRV-0001/decision
-curl -s -H "X-Demo-Approver-ID: APR001" "http://127.0.0.1:8000/audit?correlation_id=PRV-0001"
+python -m pytest -q -p no:cacheprovider --html=reports/day6/security.html --self-contained-html --json-report --json-report-file=reports/day6/security.json
 ```
 
-State is in memory and starts empty each time the server starts. Nothing is written to `data/`.
+Review a report before sharing it: it lists every test name, including made-up secret values used by redaction tests.
+No live model evaluation is part of Day 6, and no live result is claimed.
 
-**What is where**
+### Day 6 fault investigation: a privileged tool that skips the approval check
+
+A test-only demonstration ran one unchanged approval test against the real tool, then against a deliberately faulty
+copy installed on a throwaway in-memory stack, then against the real tool again. The faulty copy is **not part of this
+repository**.
+
+Scenario: `EMP001` requests a password reset, nobody approves it, and `EMP001` confirms "run it now".
+
+| Observation | Expected and real tool | Faulty tool |
+| --- | --- | --- |
+| Approval test | passes | **fails** |
+| Tool status | DENIED | SUCCESS |
+| Simulated actions run | 0 | **1** |
+| Approval record `PRV-0001` | PENDING, no approver | **still PENDING although the action ran** |
+| Audit record | DENY, `approval not valid (pending)` | ALLOW, SUCCEEDED |
+
+- **Root cause:** the faulty tool never claimed the approval. The gateway only checks that a request ID and a
+  confirmation ID are present; the approval itself is validated inside the tool.
+- **Correction:** claim the approval atomically before acting, run only the parameters stored in it, then mark it used
+  (`app/governance/privileged.py`).
+- **Lessons:** the approved-path test passed with the faulty tool, so only a negative test found the defect. The audit
+  log showed the faulty run as successful; the clue is a missing `decide_approval` record.
+
+To see the same control matter in a fresh clone, this test disables the approval check for its own duration and shows
+that the unapproved attack then gets through:
+
+```bash
+python -m pytest tests/day6/test_day6_tool_boundary.py -k removing_the_approval_check -v
+```
+
+It passes when the attack succeeds without the control. Nothing stays disabled afterwards, and the application has no
+switch that turns a control off.
+
+### Day 6 requirement status
+
+From a review of the code and offline tests. "Covered" means covered for this single-process, rule-based application.
+
+| Rule | Status | Main gap |
+| --- | --- | --- |
+| BR01 Trusted identity | Partial | Week 1 routes trust a header |
+| BR02 Own tickets and permitted profile fields | Partial | Same; permitted fields are not defined |
+| BR03 Check status; never invent a recovery time | Partial | Behaviour of this planner only; status text is relayed |
+| BR04 Approved guide for device and version | Partial | No software-version matching |
+| BR05 No secret requests; redacted logs | Partial | Unlabelled secrets stay in tickets and history |
+| BR06 Confirmation and separate IT approval | Covered | Confirmations and pending requests never expire |
+| BR07 Approval bound to the request | Covered | One process only |
+| BR08 No duplicate writes | Partial | Simultaneous direct ticket calls can duplicate |
+| BR09 Step and retry limits; log the reason | Partial | The stop reason is not written to the audit log |
+| BR10 Session isolation | Covered | In memory only |
+| BR11 Success only after tool confirmation | Covered | Relayed hostile text could appear to claim success |
+| BR12 Content grants nothing; audit actions | Partial | Hostile text displayed; some paths not audited |
+
+### Day 6 known limitations
+
+- **The Week 1 routes are not authenticated.** `GET /tickets/{ticket_id}` and `GET /employees/me` trust
+  `X-Demo-Employee-ID`, so any caller can read another employee's data. The profile read is not audited.
+- Session tokens are a training stand-in for real sign-in: no identity provider, TLS or rate limiting. **Do not deploy
+  this application.**
+- The agent is **not a language model**. The tests show that the controls hold; they say nothing about how a real model
+  behaves. The injection demonstrations use a deliberately gullible *stand-in*.
+- Hostile text from documents, tickets, service status or user input can still be **shown** to the employee.
+- **Simultaneous direct ticket-creation calls can create duplicate tickets.** One privileged approval cannot execute
+  twice within one process.
+- Confirmations and pending requests never expire, and an approver has no route to view a pending request first.
+- Approvals, sessions and the audit log are **in memory, in one process**. The audit hash chain makes edits detectable,
+  not impossible: someone able to rewrite the whole log can recompute it.
+- The audit log keeps allow-listed fields only. Elsewhere redaction is pattern based: a secret with no label around it
+  is not detected.
+- The tool backend trusts the employee ID given by code in the same process; identity is established by the gateway and
+  routes. The Week 5 agent run without governance is not audited.
+- Privileged request and confirmation IDs are sequential. A foreign ID gets the same answer as a missing one.
+- BR09 counting: each tool call is one step; a retry is not a new step. Direct API calls are not counted.
+- Parts of `docs/business_rules.md` predate Day 6 (for example "no application code enforces it" for BR05, BR06 and
+  BR11, and BR01 described as header identity).
+- The Day 1 and Day 2 sections above predate Days 3 to 6, so their "Expected: N passed" counts are out of date.
+
+### Day 6 files
 
 | Path | What it is |
 | --- | --- |
-| `app/agent/` | Tools, server-side confirmation, sessions, the rule-based planner, the runner (step and retry limits) and the training command line (`python -m app.agent`) |
-| `app/governance/` | Permission matrix, approvals, redaction, audit log, privileged tools, the gateway and the governed command line (`python -m app.governance`) |
-| `app/runtime.py` | The in-memory services behind the new routes |
-| `evaluators/` | The trajectory evaluator, the prompt-injection demonstration and their command line |
+| `app/agent/` | Tools, server-side confirmation, sessions, the rule-based planner, the runner and the training command line |
+| `app/governance/` | Permission matrix, approvals, redaction, audit log, privileged tools, gateway, governed command line |
+| `app/runtime.py`, `app/auth.py`, `app/serve.py` | In-memory services, authenticated sessions and the launcher that prints tokens |
+| `evaluators/` | Trajectory evaluator, injection demonstration and lab, security-suite runner, offline guard |
 | `datasets/agent/trajectory_cases.json` | 36 trajectory cases (30 Week 5, 6 governance) |
-| `policies/day6_permission_matrix.md`, `policies/day6_approval_policy.md` | The documented rules (a test checks them against the code) |
-| `docs/day6_demo_guide.md` | Classroom guide: five demonstrations, expected output, student set-up |
-| `docs/day6_threat_model.md` | Threat model: identity, documents, tools, session state, logs |
-| `docs/day6_audit_examples.md` | Real redacted audit records, generated by `python -m evaluators audit-example` |
+| `datasets/day6/` | Injection lab cases and the security coverage map |
+| `policies/` | Permission matrix, approval policy and threat model |
+| `docs/day6_demo_guide.md`, `docs/day6_student_checklist.md` | Classroom guide and student checklist |
 | `docs/day6_notes.md` | What was built, evidence, failures found and limits |
-| `tests/agent/`, `tests/day6/` | Offline tests (network blocked, no credentials) |
-
-**Limitations (read these)**
-
-- The agent is **not a language model**. These tests show that the controls around an agent hold; they say nothing
-  about how a real model behaves. The prompt-injection demonstration uses a deliberately gullible *stand-in* for a model.
-- Identity is a **training header**, not real authentication. Anyone who can send a request can set it.
-- Redaction is pattern based. A secret typed with no label around it (for example just `hunter2`) is not detected.
-- Approvals, sessions and the audit log are **in memory, single process, single thread**. Concurrent use of one
-  approval is not tested, and the audit hash chain makes edits detectable, not impossible.
-- Another employee's privileged request, and another employee's confirmation, now return the **same** response as a
-  missing one in every state, so neither request IDs nor confirmation IDs can be probed. IDs remain sequential
-  (guessable), but a guess gives a non-owner nothing.
-- Counting rule used for BR09: each tool call is one step; a retry is not a new step.
-- The Day 1 and Day 2 sections above predate Days 3 to 6, so their "Expected: N passed" counts are out of date.
+| `tests/agent/`, `tests/day6/` | Offline tests (synthetic data, no credentials) |
 
 ## Business rules
 

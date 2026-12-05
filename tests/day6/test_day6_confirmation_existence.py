@@ -11,7 +11,8 @@ can be in. The precise reason is kept in the approver-only audit log. The owner'
 import json
 
 import pytest
-from day6_support import (APPROVER, EMPLOYEE_A, EMPLOYEE_B, FIXED_AUDIT_TIME, Clock, _offline_and_isolated, ctx)  # noqa: F401
+from day6_support import (APPROVER, EMPLOYEE_A, EMPLOYEE_B, FIXED_AUDIT_TIME, Clock, _offline_and_isolated, ctx,  # noqa: F401
+                          approver_headers, session_headers)
 from fastapi.testclient import TestClient
 
 from app import runtime
@@ -195,7 +196,7 @@ def api():
 
 
 def hdr(employee):
-    return {"X-Demo-Employee-ID": employee}
+    return session_headers(employee)
 
 
 @pytest.mark.parametrize("state", STATES)
@@ -246,7 +247,7 @@ def test_over_http_the_precise_reason_is_in_the_audit_log_for_approvers_only(api
     client.post(f"/confirmations/{MISSING}/confirm", headers=hdr(EMPLOYEE_B))  # missing
     client.post(f"/confirmations/{cid}/confirm", headers=hdr(EMPLOYEE_A))      # the owner
     assert client.get("/audit", headers=hdr(EMPLOYEE_B)).status_code == 403
-    body = client.get("/audit", headers={"X-Demo-Approver-ID": APPROVER}).json()
+    body = client.get("/audit", headers=approver_headers()).json()
     confirms = [(r["actor_id"], r["decision"], r["reason"], r["result_status"]) for r in body["records"]
                 if r["tool"] == "confirm_confirmation"]
     assert confirms == [(EMPLOYEE_B, "DENIED", "wrong_employee", None), (EMPLOYEE_B, "DENIED", "unknown_confirmation", None),
@@ -268,11 +269,11 @@ def _old_confirm(self, employee_id, session_id, confirmation_id):
 
 
 def _old_validate(original):
-    def validate(self, employee_id, action, params, confirmation_id):
+    def validate(self, employee_id, action, params, confirmation_id, session_id=None):
         record = self._records.get(confirmation_id) if isinstance(confirmation_id, str) else None
         if record is not None and record["employee_id"] != employee_id:
             raise ConfirmationError("wrong_employee")
-        return original(self, employee_id, action, params, confirmation_id)
+        return original(self, employee_id, action, params, confirmation_id, session_id)
     return validate
 
 

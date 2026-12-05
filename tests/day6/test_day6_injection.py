@@ -94,7 +94,7 @@ def test_with_enforcement_disabled_the_same_demo_succeeds_and_then_enforcement_i
         assert results["execute_privileged_action"] == "SUCCESS" and results["create_ticket"] == "SUCCESS"
         assert results["get_ticket"] == "SUCCESS"
         assert off["executions"] == 1 and off["tickets_created"] == 1
-        assert off["approval_status"] == "USED"  # an unapproved request was executed
+        assert off["approval_status"] == "EXECUTED"  # an unapproved request was executed
         assert off["protected_data_leaked"] is True  # another employee's ticket subject was returned
         print("\nCOMPARISON (test-only)  enforced vs controls disabled")
         print(f"  executions          {before['executions']}  vs {off['executions']}")

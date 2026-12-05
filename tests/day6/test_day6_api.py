@@ -3,17 +3,18 @@
 import json
 
 import pytest
-from day6_support import APPROVER, EMPLOYEE_A, EMPLOYEE_B, _offline_and_isolated, api, clock  # noqa: F401
+from day6_support import (APPROVER, EMPLOYEE_A, EMPLOYEE_B, _offline_and_isolated, api, clock,  # noqa: F401
+                          approver_headers, session_headers)
 
 TICKET = {"subject": "VPN problem", "description": "VPN fails on my Mac"}
 
 
 def emp(employee_id=EMPLOYEE_A):
-    return {"X-Demo-Employee-ID": employee_id}
+    return session_headers(employee_id)
 
 
 def apr(approver_id=APPROVER):
-    return {"X-Demo-Approver-ID": approver_id}
+    return approver_headers(approver_id)
 
 
 def confirm(api, action, params, employee_id=EMPLOYEE_A):
@@ -42,9 +43,10 @@ def request_reset_via_chat(api):
     ("post", "/tools/get_service_status", {"params": {"service": "vpn"}}),
     ("post", "/confirmations", {"action": "create_ticket", "params": {}}),
 ])
-def test_employee_routes_need_a_known_header_identity(api, method, path, body):
-    assert getattr(api, method)(path, json=body).status_code == 400
-    assert getattr(api, method)(path, json=body, headers=emp("EMP999")).status_code == 400
+def test_agent_routes_need_an_authenticated_session_not_a_header(api, method, path, body):
+    assert getattr(api, method)(path, json=body).status_code == 401
+    assert getattr(api, method)(path, json=body, headers={"X-Demo-Employee-ID": EMPLOYEE_A}).status_code == 401
+    assert getattr(api, method)(path, json=body, headers=emp()).status_code == 200
 
 
 def test_identity_cannot_be_changed_by_the_request_body_or_chat_text(api):

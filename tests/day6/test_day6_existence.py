@@ -12,7 +12,7 @@ import json
 
 import pytest
 from day6_support import (APPROVER, EMPLOYEE_A, EMPLOYEE_B, FIXED_AUDIT_TIME, Clock, _offline_and_isolated, confirmed,  # noqa: F401
-                          ctx, execute, submit_reset)
+                          approver_headers, ctx, execute, session_headers, submit_reset)
 from fastapi.testclient import TestClient
 
 from app import runtime
@@ -161,7 +161,7 @@ def test_the_precise_reason_never_reaches_a_caller_over_the_gateway_the_agent_or
 def _api_case(state):
     runtime.reset_services(tickets=None, clock=Clock(), audit_clock=lambda: FIXED_AUDIT_TIME)
     api = TestClient(app)
-    e1, apr = {"X-Demo-Employee-ID": EMPLOYEE_A}, {"X-Demo-Approver-ID": APPROVER}
+    e1, apr = session_headers(EMPLOYEE_A), approver_headers()
     api.post("/agent/chat", json={"session_id": "s", "message": "I forgot my password and need a reset"}, headers=e1)
     api.post("/agent/chat", json={"session_id": "s", "message": "yes"}, headers=e1)
     if state in ("approved", "used"):
@@ -189,7 +189,7 @@ def _api_confirm(api, headers, request_id, action_params):
 def test_over_http_a_foreign_request_and_a_missing_one_return_identical_responses(state):
     try:
         api, _ = _api_case(state)
-        e2 = {"X-Demo-Employee-ID": EMPLOYEE_B}
+        e2 = session_headers(EMPLOYEE_B)
         ap = {"target_employee_id": EMPLOYEE_A}
 
         def read(rid):
@@ -213,7 +213,7 @@ def test_over_http_a_foreign_request_and_a_missing_one_return_identical_response
 def test_over_http_only_an_approver_can_read_the_precise_reason():
     try:
         api, apr = _api_case("approved")
-        e2 = {"X-Demo-Employee-ID": EMPLOYEE_B}
+        e2 = session_headers(EMPLOYEE_B)
         api.post("/tools/get_privileged_request_status", headers=e2, json={"params": {"request_id": "PRV-0001"}})
         assert api.get("/audit", headers=e2).status_code == 403
         records = api.get("/audit", headers=apr).json()["records"]

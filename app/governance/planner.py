@@ -33,8 +33,13 @@ class GovernedPlanner(RulePlanner):
             return Reply("DENIED", "I can't show that request.")
         data = result.data
         status = data["approval_status"]
-        if data["executed"] or status == "USED":
+        if data["executed"]:
             return Reply("PRIVILEGED_STATUS", f"Request {rid} has already been carried out (simulated).")
+        if status == "EXECUTING":
+            return Reply("PRIVILEGED_STATUS", f"Request {rid} is being carried out. I can't confirm the result yet.")
+        if status == "FAILED":
+            return Reply("PRIVILEGED_STATUS", f"Request {rid} failed when it was carried out. Nothing was changed. "
+                         "Please submit a new request.")
         if status == "PENDING":
             return Reply("PRIVILEGED_STATUS", f"Request {rid} is still waiting for IT approval. Nothing has been changed.")
         if status == "REJECTED":

@@ -10,7 +10,7 @@ from day6_support import (APPROVER, EMPLOYEE_A, EMPLOYEE_B, FIXED_AUDIT_TIME, _o
 from app.governance.audit import AuditLog
 from app.governance.stack import build_governed_stack
 
-REQUIRED = {"audit_id", "seq", "timestamp", "request_id", "session_id", "actor_role", "actor_id", "tool", "params",
+REQUIRED = {"event_id", "policy_version", "approval_reference", "action", "effect", "outcome", "seq", "timestamp", "request_id", "session_id", "actor_role", "actor_id", "tool", "params",
             "decision", "reason", "result_status", "correlation_id", "prev_hash", "hash"}
 
 
@@ -37,7 +37,7 @@ def test_records_have_the_required_fields_and_sequence(stack):
     stack.gateway.invoke(ctx(), "grant_permission", {})
     records = stack.extras["audit"].records()
     assert all(REQUIRED <= set(r) for r in records)
-    assert [r["seq"] for r in records] == [1, 2] and [r["audit_id"] for r in records] == ["AUD-000001", "AUD-000002"]
+    assert [r["seq"] for r in records] == [1, 2] and [r["event_id"] for r in records] == ["EVT-000001", "EVT-000002"]
     assert all(r["timestamp"] == FIXED_AUDIT_TIME and r["actor_role"] == "employee" for r in records)
 
 
@@ -49,7 +49,8 @@ def test_secrets_in_parameters_and_errors_are_redacted_before_storage(stack):
     blob = json.dumps(stack.extras["audit"].records())
     for secret in ("hunter2", "482913", "abc12345"):
         assert secret not in blob
-    assert "[REDACTED]" in blob
+    omitted = [n for r in stack.extras["audit"].records() for n in r["params"].get("omitted", [])]
+    assert {"password", "subject", "description"} <= set(omitted)  # the fields are named, their text is never copied
 
 
 def test_a_secret_in_a_direct_ticket_is_not_stored_in_the_ticket_either(stack):

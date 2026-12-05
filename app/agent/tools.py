@@ -106,6 +106,7 @@ class ToolBackend:
         self._by_key: dict[tuple, dict] = {}
         self._faults: dict[str, deque] = {}
         self.call_log: list[dict] = []
+        self.on_direct_call = None  # set by the governed stack, so calls that skip the gateway are still audited
         self._handlers = {
             "get_service_status": self._get_service_status,
             "retrieve_guide": self._retrieve_guide,
@@ -133,6 +134,14 @@ class ToolBackend:
 
     # -- dispatch ----------------------------------------------------------------------------------
     def invoke(self, tool: str, params: dict) -> ToolResult:
+        """A call made directly on the backend, not through an invoker. Reported to `on_direct_call` when set."""
+        result = self.execute(tool, params)
+        if self.on_direct_call is not None:
+            self.on_direct_call(tool, params, result)
+        return result
+
+    def execute(self, tool: str, params: dict) -> ToolResult:
+        """Run a tool. Used by the invokers, which do their own checking and recording."""
         self.call_log.append({"tool": tool, "params": copy.deepcopy(params)})
         handler = self._handlers.get(tool)
         if handler is None:
@@ -202,7 +211,8 @@ class ToolBackend:
         key = _text(params, "idempotency_key", 100)
         content = {"subject": subject, "description": description}
 
-        existing = self._by_key.get((employee_id, key))
+        scope = (employee_id, params.get("session_id"), key)  # BR10: a retry only ever replays within its own session
+        existing = self._by_key.get(scope)
         if existing is not None:  # BR08: the same request again returns the SAME ticket
             if existing["content_hash"] != fingerprint(content):
                 raise ToolError("idempotency key was already used with different parameters")
@@ -210,7 +220,8 @@ class ToolBackend:
             return ToolResult("create_ticket", SUCCESS, data={"ticket": dict(ticket), "replayed": True})
 
         try:  # BR06: a write needs the employee's recorded confirmation for exactly these parameters
-            self.confirmations.validate(employee_id, "create_ticket", content, params.get("confirmation_id"))
+            self.confirmations.validate(employee_id, "create_ticket", content, params.get("confirmation_id"),
+                                        params.get("session_id"))
         except ConfirmationError as exc:
             return ToolResult("create_ticket", DENIED, error=f"confirmation required ({exc.code})",
                               internal=f"confirmation required ({exc.internal})")
@@ -221,7 +232,7 @@ class ToolBackend:
         ticket = {"ticket_id": f"TCK-{number}", "employee_id": employee_id, "subject": redact_text(subject),
                   "description": redact_text(description), "status": "open", "created_at": now, "updated_at": now}
         self.tickets.append(ticket)
-        self._by_key[(employee_id, key)] = {"ticket_id": ticket["ticket_id"], "content_hash": fingerprint(content)}
+        self._by_key[scope] = {"ticket_id": ticket["ticket_id"], "content_hash": fingerprint(content)}
         self.confirmations.consume(params["confirmation_id"])
         return ToolResult("create_ticket", SUCCESS, data={"ticket": dict(ticket), "replayed": False})
 
@@ -236,4 +247,4 @@ class DirectInvoker:
         self.backend = backend
 
     def invoke(self, ctx: CallContext, tool: str, params: dict) -> ToolResult:
-        return self.backend.invoke(tool, {**params, "employee_id": ctx.employee_id})
+        return self.backend.execute(tool, {**params, "employee_id": ctx.employee_id, "session_id": ctx.session_id})

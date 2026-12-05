@@ -10,7 +10,7 @@ import re
 import shlex
 
 import pytest
-from day6_support import ROOT_DIR, _offline_and_isolated  # noqa: F401
+from day6_support import ROOT_DIR, _offline_and_isolated, session_headers  # noqa: F401
 
 from app.governance import approvals, permissions
 from evaluators import __main__ as evaluators_cli
@@ -86,7 +86,7 @@ def test_audit_examples_document_equals_the_generated_output():
 
 
 def test_audit_examples_contain_no_secret_and_show_the_redaction():
-    assert "hunter2" not in AUDIT_DOC and "[REDACTED]" in AUDIT_DOC
+    assert "hunter2" not in AUDIT_DOC and "my password is" not in AUDIT_DOC and '"omitted"' in AUDIT_DOC
     records = audit_example.build_example()
     assert {"DENIED", "ALLOWED"} <= {r["decision"] for r in records}
     assert len({r["correlation_id"] for r in records if r["correlation_id"]}) == 1
@@ -228,7 +228,7 @@ def test_the_guide_says_the_week1_route_cannot_see_agent_tickets_and_that_is_tru
     runtime.reset_services()
     try:
         api = TestClient(app)
-        headers = {"X-Demo-Employee-ID": "EMP002"}
+        headers = session_headers("EMP002")
         api.post("/agent/chat", json={"session_id": "s", "message": "My VPN stopped working on my Mac"}, headers=headers)
         created = api.post("/agent/chat", json={"session_id": "s", "message": "yes"}, headers=headers).json()
         assert created["outcome"] == "TICKET_CREATED" and created["ticket_id"] == "TCK-1007"

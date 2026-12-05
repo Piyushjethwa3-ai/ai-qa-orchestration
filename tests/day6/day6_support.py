@@ -68,6 +68,23 @@ def ctx(employee: str = EMPLOYEE_A, role: str = "employee", request_id: str = "T
     return CallContext(employee_id=employee, session_id="direct-api", request_id=request_id, role=role)
 
 
+def session_headers(employee_id: str) -> dict:
+    """Headers for one synthetic employee: an issued session token (what the agent, tool and confirmation routes
+    require) plus the demo header (still used by the Week 1 routes). An unknown employee gets no token."""
+    headers = {"X-Demo-Employee-ID": employee_id}
+    if employee_id in ("EMP001", "EMP002", "EMP003", "EMP004"):
+        headers["Authorization"] = f"Bearer {runtime.get_authority().issue(employee_id)}"
+    return headers
+
+
+def approver_headers(approver_id: str = APPROVER) -> dict:
+    """An approver SESSION token for a listed simulated approver. Anyone else only gets a header naming them, which
+    proves nothing and must be refused."""
+    if approver_id in ("APR001", "APR002"):
+        return {"Authorization": f"Bearer {runtime.get_authority().issue_approver(approver_id)}"}
+    return {"X-Demo-Approver-ID": approver_id}
+
+
 def confirmed(stack, employee: str, action: str, params: dict) -> str:
     """Record an employee's proposal AND confirmation for a direct (non-chat) call, as the API routes do."""
     cid = stack.confirmations.propose(employee, "direct-api", action, params)
@@ -110,7 +127,7 @@ def disable_enforcement(m) -> None:
     from app.governance.gateway import Gateway
 
     m.setattr(permissions, "classify", lambda role, tool: "ALLOWED")
-    m.setattr(ApprovalService, "check_execution", lambda self, e, r, a, p: {"status": "APPROVED"})
+    m.setattr(ApprovalService, "check_execution", lambda self, e, r, a, p: {**self.get(r), "status": "APPROVED"})
     m.setattr(ConfirmationStore, "validate", lambda self, *a, **k: {})
     m.setattr(ConfirmationStore, "consume", lambda self, cid: None)  # validation is off, so there may be nothing to consume
     m.setattr(tools.rules, "employee_owns_ticket", lambda ticket, employee_id: True)

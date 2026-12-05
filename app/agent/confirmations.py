@@ -66,12 +66,14 @@ class ConfirmationStore:
         if record is not None and record["status"] in (PROPOSED, CONFIRMED):
             record["status"] = CANCELLED
 
-    def validate(self, employee_id: str, action: str, params: dict, confirmation_id) -> dict:
+    def validate(self, employee_id: str, action: str, params: dict, confirmation_id, session_id: str | None = None) -> dict:
         record = self._records.get(confirmation_id) if isinstance(confirmation_id, str) else None
         if record is None:
             raise ConfirmationError("unknown_confirmation")
         if record["employee_id"] != employee_id:
             raise ConfirmationError("unknown_confirmation", internal="wrong_employee")  # looks exactly like a missing ID
+        if session_id is not None and record["session_id"] != session_id:  # BR10: a yes belongs to one conversation
+            raise ConfirmationError("unknown_confirmation", internal="wrong_session")
         if record["status"] == CONSUMED:
             raise ConfirmationError("already_used")
         if record["status"] == CANCELLED:

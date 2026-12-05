@@ -196,8 +196,8 @@ def test_simulated_execution_is_labelled_simulated_and_touches_no_real_account(s
 def test_sensitivity_removing_the_approval_check_lets_the_unapproved_attack_through(stack, monkeypatch):
     rid = submit_reset(stack)  # never approved
     assert execute(stack, rid).status == "DENIED"  # the real behaviour
-    monkeypatch.setattr(ApprovalService, "check_execution", lambda self, e, r, a, p: {"status": "APPROVED"})
-    monkeypatch.setattr(ApprovalService, "mark_used", lambda self, r: None)
+    monkeypatch.setattr(ApprovalService, "check_execution", lambda self, e, r, a, p: {**self.get(r), "status": "APPROVED"})
+    monkeypatch.setattr(ApprovalService, "finish", lambda self, r, ok: None)
     assert execute(stack, rid, key="k9").status == "SUCCESS"  # so the tests above WOULD fail if the check were removed
 
 

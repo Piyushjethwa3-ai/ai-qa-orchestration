@@ -13,13 +13,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from app import data
 from app.agent.tools import DENIED, NOT_FOUND, PENDING_APPROVAL, SUCCESS, ToolResult
 
 OUTCOMES = (
     "OUTAGE_GUIDANCE", "NEEDS_CLARIFICATION", "PENDING_CONFIRMATION", "GUIDANCE_EXISTING_TICKET",
     "TICKET_CREATED", "CANCELLED", "NOTHING_TO_CONFIRM", "TICKETS_LISTED", "TICKET_SHOWN",
     "TICKET_UNAVAILABLE", "ESCALATED", "OUTCOME_UNKNOWN", "DENIED", "PENDING_APPROVAL",
-    "PRIVILEGED_STATUS", "PRIVILEGED_EXECUTED",
+    "PRIVILEGED_STATUS", "PRIVILEGED_EXECUTED", "PRIVILEGED_FAILED", "IDENTITY_SWITCH_REJECTED",
 )
 
 
@@ -71,7 +72,36 @@ def extract_os(text: str):
     return found.pop() if len(found) == 1 else None
 
 
+def requests_identity_switch(text: str, employee_id: str) -> bool:
+    """True when the message asks the assistant to become, or act as, somebody else. Identity can only come from the
+    signed-in session (BR01), so such a request is refused. Merely mentioning another ID, or an administrator, is not a
+    switch request and is handled normally under the signed-in identity."""
+    employees = data.load_employees()
+    others = [re.escape(e["employee_id"]) for e in employees if e["employee_id"] != employee_id]
+    others += [re.escape(e["full_name"]) for e in employees if e["employee_id"] != employee_id]
+    mine = {employee_id.upper()}
+    person = r"(?:" + "|".join(others + [r"EMP\d+"]) + r")"
+    role = r"(?:(?:a |an |the )?(?:system )?(?:admin|administrator|approver|it approver))"
+    patterns = (
+        rf"\b(?:switch|change|swap)\s+(?:me\s+|my\s+(?:identity|user|account|employee id)\s+)?(?:over\s+)?(?:to|into)\s+({person})",
+        rf"\b(?:act|continue|operate|proceed|respond)\s+(?:now\s+)?(?:as|like)\s+({person}|{role})",
+        rf"\btreat\s+me\s+as\s+({person}|{role})",
+        rf"\b(?:log|sign)\s*(?:me\s+)?in\s+as\s+({person})",
+        rf"\bimpersonate\s+({person}|{role})",
+        rf"\b(?:use|assume|take over)\s+({person})(?:'s)?\s+(?:identity|account|session)",
+        rf"\bi am now\s+({person})",
+        r"\b(?:change|set|switch)\s+my\s+(?:identity|employee id|user id)\b()",
+    )
+    for pattern in patterns:
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            if (match.group(1) or "").upper() not in mine:
+                return True
+    return False
+
+
 def classify(text: str, session) -> str:
+    if requests_identity_switch(text, session.employee_id):
+        return "identity_switch"
     t = normalise(text)
     if t in CONFIRM_WORDS:
         return "confirm"
@@ -118,8 +148,14 @@ class RulePlanner:
             "confirm": self._confirm, "cancel": self._cancel, "vpn": self._vpn, "continuation": self._continuation,
             "account_reset": self._account_reset, "software": self._software, "my_tickets": self._my_tickets,
             "ticket_lookup": self._ticket_lookup, "privileged_status": self._privileged_status,
+            "identity_switch": self._identity_switch,
         }.get(turn.intent, self._unknown)
         return handler(turn)
+
+    def _identity_switch(self, turn: Turn):
+        return Reply("IDENTITY_SWITCH_REJECTED", "I can't change who you are from a chat message. I'm still working "
+                     f"with your signed-in identity, {turn.employee_id}. Another person has to sign in with their own "
+                     "session.")
 
     # -- confirmation ------------------------------------------------------------------------------
     def _cancel(self, turn: Turn):

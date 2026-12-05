@@ -72,9 +72,10 @@ def test_approved_request_executes_once_only(clock):
     rid = svc.create_request(EMPLOYEE_A, "password_reset", RESET_PARAMS)["request_id"]
     svc.decide(APPROVER, rid, "approve", "checked")
     assert svc.check_execution(EMPLOYEE_A, rid, "password_reset", RESET_PARAMS)["status"] == "APPROVED"
-    svc.mark_used(rid)
+    svc.claim(EMPLOYEE_A, rid, "password_reset", RESET_PARAMS)
+    svc.finish(rid, True)
     assert _code(svc.check_execution, EMPLOYEE_A, rid, "password_reset", RESET_PARAMS) == "already_used"
-    assert svc.display_status(rid) == "USED"
+    assert svc.display_status(rid) == "EXECUTED"
 
 
 def test_rejected_request_can_never_execute_or_be_reapproved(clock):

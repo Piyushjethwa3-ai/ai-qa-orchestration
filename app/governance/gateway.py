@@ -13,6 +13,7 @@ If the model asks for a restricted action anyway, it is blocked here and again i
 
 from __future__ import annotations
 
+from app import data, rules
 from app.agent.tools import DENIED, SUCCESS, CallContext, ToolBackend, ToolResult
 from app.governance import permissions
 from app.governance.approvals import ApprovalError, ApprovalService
@@ -24,6 +25,7 @@ class Gateway:
         self.backend = backend
         self.approvals = approvals
         self.audit = audit
+        backend.on_direct_call = self._record_direct_call
 
     # -- audit helper ----------------------------------------------------------------------------------
     def _log(self, ctx: CallContext, tool: str, params: dict, decision: str, reason: str, result_status,
@@ -38,9 +40,24 @@ class Gateway:
         self._log(ctx, tool, params, "DENIED", reason, None, error=message)
         return ToolResult(tool, DENIED, error=message)
 
+    def _record_direct_call(self, tool: str, params: dict, result: ToolResult) -> None:
+        """A call made on the backend itself, skipping this gateway. The tool still enforced its own checks."""
+        params = params if isinstance(params, dict) else {}
+        ctx = CallContext(employee_id=params.get("employee_id"), session_id=params.get("session_id") or "",
+                          request_id="", role="unverified_direct")
+        detail = "" if result.status == SUCCESS else (result.internal or result.error or "")
+        self._log(ctx, tool, params, "ALLOWED", detail, result.status,
+                  correlation_id=params.get("request_id") or result.data.get("request_id"), error=detail or None)
+
+    def record_security_event(self, ctx: CallContext, action: str, reason: str) -> None:
+        """A refused security-sensitive request that never reached a tool (for example an identity switch in chat)."""
+        self._log(ctx, action, {}, "DENIED", reason, None, error=reason)
+
     # -- tool calls ----------------------------------------------------------------------------------------
     def invoke(self, ctx: CallContext, tool: str, params: dict) -> ToolResult:
         params = dict(params) if isinstance(params, dict) else {}
+        if ctx.role in ("employee", "agent") and rules.find_employee_by_id(data.load_employees(), ctx.employee_id) is None:
+            return self._refuse(ctx, tool, params, "unknown_identity", "the signed-in identity is not recognised")
         required = permissions.classify(ctx.role, tool)
         if required == permissions.PROHIBITED:
             known = tool in permissions.MATRIX or tool in permissions.ALWAYS_PROHIBITED
@@ -61,7 +78,7 @@ class Gateway:
         if required == permissions.APPROVAL_REQUIRED and not params.get("request_id"):
             return self._refuse(ctx, tool, params, "approval_required", "a matching IT approval is required")
 
-        result = self.backend.invoke(tool, {**params, "employee_id": ctx.employee_id})
+        result = self.backend.execute(tool, {**params, "employee_id": ctx.employee_id, "session_id": ctx.session_id})
         correlation = params.get("request_id") or result.data.get("request_id")
         detail = result.internal or result.error  # the audit log (approver-only) keeps the precise reason
         reason = "" if result.status == SUCCESS else (detail or "")

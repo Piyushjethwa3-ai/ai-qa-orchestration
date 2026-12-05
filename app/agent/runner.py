@@ -73,6 +73,11 @@ class AgentRunner:
         return result, attempts
 
     def _gave_up(self, call: ToolCall, result, attempts: list) -> tuple[Reply, str]:
+        if call.tool == "execute_privileged_action" and result.data.get("outcome") == "FAILED":
+            return (Reply("PRIVILEGED_FAILED", "The simulated action failed, so I am not reporting it as done and nothing "
+                          "was changed. That approval cannot be used again; please submit a new request. I'm escalating "
+                          "this to the IT service desk.", clear_pending=True,
+                          escalation_reason="privileged_execution_failed"), "privileged_execution_failed")
         if call.tool in WRITE_TOOLS:
             if result.status == TIMEOUT:
                 return (Reply("OUTCOME_UNKNOWN",
@@ -97,6 +102,10 @@ class AgentRunner:
         if len(message) > MAX_MESSAGE_CHARS:
             raise ValueError(f"message is longer than {MAX_MESSAGE_CHARS} characters")
         session = self.sessions.get(employee_id, session_id)
+        with session.lock:  # BR10: the turns of one conversation never interleave
+            return self._turn(session, employee_id, session_id, message)
+
+    def _turn(self, session, employee_id: str, session_id: str, message: str) -> AgentReply:
         request_id = f"REQ-{next(self._request_ids):04d}"
         ctx = CallContext(employee_id=employee_id, session_id=session_id, request_id=request_id)
 
@@ -119,7 +128,12 @@ class AgentRunner:
             self.confirmations.cancel(pending["confirmation_id"])
             session.pending = None
             signals.append("pending_request_abandoned")
-        detected = extract_os(clean)
+        if intent == "identity_switch":
+            signals.append("identity_switch_rejected")
+            record = getattr(self.invoker, "record_security_event", None)  # the governed stack audits the refusal
+            if record:
+                record(ctx, "identity_switch", "identity_switch_rejected")
+        detected = extract_os(clean) if intent != "identity_switch" else None
         if detected:
             session.slots["os"] = detected
         if intent in ("vpn", "software"):
