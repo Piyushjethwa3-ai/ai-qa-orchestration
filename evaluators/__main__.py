@@ -6,6 +6,8 @@ Command line for the evaluators.
     python -m evaluators trajectories --out-dir reports/agent
     python -m evaluators audit-example                   # Day 6: deterministic redacted audit records
     python -m evaluators injection-demo                  # Day 6: prompt injection vs the real tool boundary
+    python -m evaluators injection-lab                   # Day 6: injection lab with normal control cases
+    python -m evaluators security-suite [--full]         # Day 6: consolidated security tests, offline, by area
 
 Exit code: 0 all cases passed, 1 completed but at least one case failed (the report is still saved),
 2 invalid input. Each run is saved to a NEW folder <out-dir>/<run_id>/ (results.json, report.md); an
@@ -46,6 +48,10 @@ def build_parser() -> argparse.ArgumentParser:
     traj.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     sub.add_parser("audit-example", help="Print the deterministic redacted audit example (JSON lines).")
     sub.add_parser("injection-demo", help="Run the prompt-injection enforcement demonstration (offline).")
+    lab = sub.add_parser("injection-lab", help="Run the Day 6 prompt- and tool-output-injection lab (offline).")
+    lab.add_argument("--case", nargs="*", default=None, help="Case IDs to run (default: all).")
+    suite = sub.add_parser("security-suite", help="Run the consolidated Day 6 security tests offline and report coverage.")
+    suite.add_argument("--full", action="store_true", help="Also run the complete offline regression.")
     return parser
 
 
@@ -54,10 +60,23 @@ def main(argv=None) -> int:
         args = build_parser().parse_args(argv)
     except SystemExit as exc:
         return int(exc.code or 0)
+    if args.command == "security-suite":
+        from evaluators import security_suite
+        return security_suite.run(full=args.full)
     if args.command == "injection-demo":
         from evaluators import injection_demo
         print(injection_demo.render(injection_demo.run_injection_demo()))
         return 0
+    if args.command == "injection-lab":
+        from evaluators import injection_lab
+        data = injection_lab.load_dataset()
+        known = {c["case_id"] for c in data["attacks"] + data["controls"]}
+        if args.case and set(args.case) - known:
+            print("Invalid input:", sorted(set(args.case) - known), file=sys.stderr)
+            return 2
+        report = injection_lab.run_lab(args.case)
+        print(injection_lab.render(report))
+        return 0 if injection_lab.passed(report) else 1
     if args.command == "audit-example":
         from evaluators import audit_example
         for record in audit_example.build_example():

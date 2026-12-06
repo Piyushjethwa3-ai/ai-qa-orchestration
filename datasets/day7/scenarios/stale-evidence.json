@@ -1,0 +1,17 @@
+{
+ "scenario": "stale-evidence",
+ "scenario_revision": 1,
+ "change_record": "datasets/day7/changes/CHG-D7-900.json",
+ "simulation": {
+  "type": "supplied_retrieval_evidence",
+  "evidence": "datasets/day7/fixtures/retrieval_other_run.json",
+  "label": "SIMULATED CONDITION: stale evidence. The retrieval check is not run; a hand-written result from an earlier run and guide version is supplied instead.",
+  "expected_recommendation": "REVIEW"
+ },
+ "timeout_seconds": {
+  "retrieval": 60,
+  "response": 120,
+  "governance": 120,
+  "trajectory": 120
+ }
+}

@@ -49,7 +49,7 @@ Work through this top to bottom. Tick each box only when you saw the **expected 
 
 ## 2. Check that everything works (identical on macOS/Linux and Windows)
 
-- [ ] **Run every test.** Expected: `856 passed`, meaning 856 tests passed, 0 failed, 0 skipped. A fresh installation may display one third-party Starlette/httpx deprecation warning. This does not indicate a test failure. It takes under a minute.
+- [ ] **Run every test.** Expected: `1217 passed`, meaning 1217 tests passed, 0 failed, 0 skipped. A fresh installation may display one third-party Starlette/httpx deprecation warning. This does not indicate a test failure. It takes under a minute.
   ```
   python -m pytest -q
   ```
@@ -116,11 +116,12 @@ Run each command and find the **line to look for**. The full guide, with all exp
 | PowerShell: "running scripts is disabled" | Execution policy | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, then activate again |
 | `python3.11: command not found` | Python 3.11 is not installed | Install Python 3.11 (this project needs 3.11 or 3.12) |
 | A different test count from the one above | Your copy has changed, or an old checkout | `git status`, then `git pull`; the count above is for the released version |
-| `Address already in use` when starting the optional API server | Port 8000 is taken | Add `--port 8001` to the `uvicorn` command |
+| `Address already in use` when starting the optional API server | Port 8000 is taken | `python -m app.serve --port 8001` |
+| `401 A valid session token is required` | The agent and tool routes need a token | Start the server with `python -m app.serve` and send `Authorization: Bearer <token>` |
 
 ## 7. Limits to be honest about
 
-The agent is rule-based Python, not a language model, so nothing here shows how a real model behaves. The injection demonstration uses a deliberately gullible stand-in. Identity is a training header, not real authentication. State is in memory and single-threaded. Redaction is pattern based. Request and confirmation IDs are sequential, but a non-owner learns nothing from guessing them. The full list is in the README and `docs/day6_threat_model.md`.
+The agent is rule-based Python, not a language model, so nothing here shows how a real model behaves. The injection demonstration uses a deliberately gullible stand-in. Session tokens are a training stand-in for real sign-in, and the Week 1 routes still trust a header. State is in memory and single-threaded. Redaction is pattern based. Request and confirmation IDs are sequential, but a non-owner learns nothing from guessing them. The full list is in the README and `docs/day6_threat_model.md`.
 
 ## 8. For the instructor, before class
 

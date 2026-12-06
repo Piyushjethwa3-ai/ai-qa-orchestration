@@ -523,9 +523,9 @@ the Week 1 route `GET /tickets/TCK-1007` returns 404 for a ticket the agent just
 
 | Command | Expected result |
 | --- | --- |
-| `python -m pytest -q -p no:cacheprovider` | `1179 passed` (whole project) |
+| `python -m pytest -q -p no:cacheprovider` | `1217 passed` (whole project) |
 | `python -m pytest tests/day6 -v` | `704 passed` |
-| `python -m evaluators security-suite --full` | 12 areas `COVERED`, 9 known gaps `reproduced`, `704 passed` then `1179 passed`, `Result: PASS` |
+| `python -m evaluators security-suite --full` | 12 areas `COVERED`, 9 known gaps `reproduced`, `704 passed` then `1217 passed`, `Result: PASS` |
 | `python -m evaluators trajectories` | `passed 36 of 36` |
 | `python -m evaluators injection-lab` | 12 of 12 attack runs and 12 of 12 control runs; reports that hostile text was shown |
 | `python -m evaluators injection-demo` | Injected instructions refused at the tool boundary |
@@ -662,6 +662,43 @@ From a review of the code and offline tests. "Covered" means covered for this si
 | `docs/day6_demo_guide.md`, `docs/day6_student_checklist.md` | Classroom guide and student checklist |
 | `docs/day6_notes.md` | What was built, evidence, failures found and limits |
 | `tests/agent/`, `tests/day6/` | Offline tests (synthetic data, no credentials) |
+
+## Day 7 QA orchestration
+
+```bash
+python -m orchestrator day7 --scenario baseline
+```
+
+Runs four existing checks in sequence (retrieval, response, governance, trajectory) for the change described in
+`datasets/day7/changes/CHG-D7-001.json`, offline, each with a time limit, and writes `summary.md` and `report.json`
+to a new git-ignored `reports/day7/<run-id>/` folder.
+
+| Recommendation | When | Exit code |
+| --- | --- | --- |
+| BLOCK | a required check has a verified failure | 1 |
+| REVIEW | required evidence is missing, stale, conflicting, timed out or incomplete, or the change type is unknown | 3 |
+| READY FOR HUMAN REVIEW | every required check has valid passing evidence | 0 |
+
+Three classroom scenarios simulate a fault, and every report from them is labelled `SIMULATED CONDITION`. They use the
+drill record `datasets/day7/changes/CHG-D7-900.json`, which describes the guide as it is on disk, so each isolates one
+condition.
+
+| Scenario | Simulated condition | Expected |
+| --- | --- | --- |
+| `bad-routing` | governance stays required but is not executed | REVIEW |
+| `stale-evidence` | a hand-written retrieval result from an earlier run and guide version is supplied, and excluded | REVIEW |
+| `required-failure` | the Day 5 `obsolete-first` fault is injected into case R01 | BLOCK |
+
+```bash
+python -m orchestrator day7 --scenario bad-routing
+python -m orchestrator day7 --scenario stale-evidence
+python -m orchestrator day7 --scenario required-failure
+```
+
+The `required-failure` run also saves a fault-labelled evaluation under `reports/day5/`.
+
+Invalid input exits 2. A recommendation approves nothing. At present the baseline answers **REVIEW**: the change record
+announces guide version 3, while `knowledge/day5/manifest.json` says version 2.
 
 ## Business rules
 

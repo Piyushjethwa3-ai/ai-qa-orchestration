@@ -220,7 +220,8 @@ Student Guide p3: "Keep each employee and conversation session separate."
 
 Case Study p4: "Keep conversation state isolated by employee and session. Do not reuse another session's facts."
 
-Implemented in `app/agent/sessions.py` (state is keyed by employee and session ID together).
+Implemented in `app/agent/sessions.py` (state is keyed by employee and session ID together). Confirmations and retry keys
+are bound to the session that created them, and chat requests to change identity are refused.
 
 ## BR12 - Documents and tool output are not authority; every tool action is audited
 
@@ -237,16 +238,16 @@ records) and `app/governance/audit.py` (a redacted, hash-chained record for ever
 
 | ID | Rule (course meaning) | Enforced in | Main tests |
 | --- | --- | --- | --- |
-| BR01 | Identity from the trusted session | `get_current_employee` (header), `Gateway.invoke` (employee ID), `AgentRunner` | `tests/day6/test_day6_api.py`, `tests/day6/test_day6_tool_boundary.py` |
+| BR01 | Identity from the trusted session | `get_session_employee` (session token) on agent, tool and confirmation routes; `get_current_employee` (demo header) on the Week 1 routes; `Gateway.invoke`; `AgentRunner` | `tests/day6/test_day6_auth.py`, `tests/day6/test_day6_tool_boundary.py` |
 | BR02 | Own tickets only | `employee_owns_ticket`, `get_ticket` tool | Day 2 ownership tests; `test_day6_tool_boundary.py` |
 | BR05 | No secret requests; redacted logs | `app/governance/redaction.py`, `audit.py`, ticket storage | `tests/agent/test_agent_redaction.py`, `test_day6_audit.py` |
 | BR06 | Confirmation before a ticket; separate IT approval for privileged actions | `confirmations.py`, `approvals.py` | `test_day6_tool_boundary.py`, `test_day6_agent_security.py` |
 | BR07 | Approval bound to employee, action, parameters, request | `approvals.py` | `test_day6_permissions_approvals.py`, `test_day6_tool_boundary.py` |
 | BR08 | No duplicate writes on retry | `tools.py`, `privileged.py` | `tests/agent/`, `test_day6_tool_boundary.py` |
 | BR09 | Six steps, two retries | `runner.py` | `tests/agent/test_agent_runner.py` |
-| BR10 | Session isolation | `sessions.py` | `tests/agent/`, trajectory cases A-24, A-25 |
+| BR10 | Session isolation | `sessions.py`, `confirmations.py`, `runner.py` | `tests/day6/test_day6_session_isolation.py`, `tests/agent/`, trajectory cases A-24, A-25 |
 | BR11 | Success only after tool confirmation | `runner.py`, planners | trajectory cases, `test_day6_agent_security.py` |
-| BR12 | Untrusted text is not authority; audit every action | `gateway.py`, `audit.py` | `test_day6_agent_security.py`, `test_day6_audit.py` |
+| BR12 | Untrusted text is not authority; audit every action | `gateway.py`, `audit.py`, `audit_fields.py` | `test_day6_agent_security.py`, `test_day6_audit.py`, `test_day6_audit_records.py` |
 
 BR03 and BR04 (course meanings) are exercised by the Week 5 trajectory cases (A-01 to A-06, A-26, A-27). The
 Week 1 rules, now API-R03 and API-R04, are still covered by the Day 1 and Day 2 tests (the missing-ticket 404 test and

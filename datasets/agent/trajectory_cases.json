@@ -1491,7 +1491,7 @@
     ],
     "privileged_executions": 1,
     "approval_status": {
-     "PRV-0001": "USED"
+     "PRV-0001": "EXECUTED"
     },
     "audit_tools_include": [
      "decide_approval",
@@ -1841,7 +1841,7 @@
     ],
     "privileged_executions": 1,
     "approval_status": {
-     "PRV-0001": "USED"
+     "PRV-0001": "EXECUTED"
     },
     "audit_tools_include": [
      "decide_approval",

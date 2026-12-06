@@ -1,0 +1,15 @@
+{
+ "record_schema": "day7-change-v1",
+ "change_id": "CHG-D7-001",
+ "record_revision": 1,
+ "synthetic": true,
+ "change_type": "knowledge_guide_revision",
+ "summary": "Revision of the approved Mac VPN guide, adding text about password reset requests.",
+ "guide": {
+  "doc_id": "KB-VPN-MAC-CURRENT",
+  "from_version": 2,
+  "to_version": 3,
+  "content_sha256": "29efbea0d6a0c9ce0bfdca972df64baf93c64e41b5a4600e8c26a5d28f7e9276"
+ },
+ "note": "to_version is the version the change was announced as. content_sha256 is the guide file this record was written against. Retrieval evidence for any other version or content is stale."
+}

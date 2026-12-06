@@ -1,0 +1,17 @@
+{
+ "scenario": "bad-routing",
+ "scenario_revision": 1,
+ "change_record": "datasets/day7/changes/CHG-D7-900.json",
+ "simulation": {
+  "type": "omit_check",
+  "check": "governance",
+  "label": "SIMULATED CONDITION: routing fault. Governance stays on the required list but is deliberately left out of execution.",
+  "expected_recommendation": "REVIEW"
+ },
+ "timeout_seconds": {
+  "retrieval": 60,
+  "response": 120,
+  "governance": 120,
+  "trajectory": 120
+ }
+}

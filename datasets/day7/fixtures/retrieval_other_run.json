@@ -1,0 +1,12 @@
+{
+ "synthetic_fixture": true,
+ "note": "SIMULATED STALE EVIDENCE for the Day 7 classroom. Not produced by any real evaluation: a hand-written R01 'pass' attributed to an earlier run and an earlier guide version.",
+ "run_id": "eval-CLASSROOM-EARLIER-RUN",
+ "created_at": "2026-11-01T00:00:00Z",
+ "git": {"commit": "0000000000000000000000000000000000000000", "dirty": false},
+ "fault": {"mode": "none", "applied_cases": []},
+ "documents": [
+  {"doc_id": "KB-VPN-MAC-CURRENT", "os": "macos", "status": "approved", "version": 1, "content_sha256": "1111111111111111111111111111111111111111111111111111111111111111"}
+ ],
+ "results": [{"case_id": "R01", "result": "PASS"}]
+}

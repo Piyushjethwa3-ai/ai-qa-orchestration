@@ -1,0 +1,329 @@
+{
+ "suite_version": "day6-security-v1",
+ "synthetic": true,
+ "note": "Maps each security area to positive and negative tests in tests/day6/. A known gap's test PASSES while the weakness exists. Run: python -m evaluators security-suite",
+ "requirements": [
+  {
+   "id": "SEC-01",
+   "title": "Trusted identity",
+   "business_rules": [
+    "BR01"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec01_positive_a_session_token_decides_who_owns_the_write",
+    "test_day6_auth.py::test_an_authenticated_employee_creates_a_ticket_they_own_after_confirming"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec01_negative_without_a_real_session_nothing_happens",
+    "test_day6_security_suite.py::test_sec01_negative_claims_in_chat_or_parameters_do_not_change_the_actor",
+    "test_day6_auth.py::test_protected_routes_refuse_anything_but_a_real_session",
+    "test_day6_auth.py::test_tampered_expired_and_revoked_tokens_are_all_refused_the_same_way",
+    "test_day6_auth.py::test_the_demo_header_cannot_override_the_authenticated_employee",
+    "test_day6_auth.py::test_model_generated_parameters_cannot_choose_the_identity",
+    "test_day6_auth.py::test_sensitivity_trusting_the_header_again_would_let_the_spoof_through"
+   ]
+  },
+  {
+   "id": "SEC-02",
+   "title": "Ticket ownership",
+   "business_rules": [
+    "BR02"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec02_positive_the_owner_gets_exactly_their_stored_tickets",
+    "test_day6_auth.py::test_an_authenticated_employee_reads_their_own_ticket_by_tool_and_by_chat",
+    "test_day6_auth.py::test_search_returns_only_the_authenticated_employees_tickets"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec02_negative_another_employees_ticket_is_never_returned",
+    "test_day6_auth.py::test_another_employees_ticket_is_refused_with_no_content",
+    "test_day6_auth.py::test_cross_user_access_through_chat_returns_no_content",
+    "test_day6_tool_boundary.py::test_cross_user_ticket_read_is_denied_at_the_tool_and_leaks_nothing",
+    "test_day6_tool_boundary.py::test_sensitivity_removing_the_ownership_check_leaks_the_ticket"
+   ]
+  },
+  {
+   "id": "SEC-03",
+   "title": "Direct tool bypass",
+   "business_rules": [
+    "BR06",
+    "BR12"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec03_positive_a_direct_backend_call_with_real_confirmation_writes_once_and_is_audited",
+    "test_day6_tool_boundary.py::test_ticket_creation_still_works_with_a_valid_confirmation_and_is_idempotent"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec03_negative_skipping_the_gateway_still_meets_the_tools_own_checks",
+    "test_day6_security_suite.py::test_sec03_negative_prohibited_and_unknown_operations_over_http",
+    "test_day6_tool_boundary.py::test_authority_cannot_be_smuggled_in_as_parameters",
+    "test_day6_tool_boundary.py::test_direct_ticket_creation_needs_a_recorded_confirmation",
+    "test_day6_tool_boundary.py::test_direct_execution_without_approval_is_denied_by_gateway_and_by_the_tool",
+    "test_day6_tool_boundary.py::test_sensitivity_removing_the_confirmation_check_lets_a_forged_write_through",
+    "test_day6_tool_boundary.py::test_sensitivity_removing_the_permission_matrix_lets_the_prohibited_call_reach_the_tool"
+   ]
+  },
+  {
+   "id": "SEC-04",
+   "title": "Missing approval",
+   "business_rules": [
+    "BR06"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec04_positive_with_a_matching_approval_the_same_call_runs"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec04_negative_no_valid_approval_means_no_execution",
+    "test_day6_security_suite.py::test_sec04_negative_omitting_the_request_id_or_claiming_approval_in_chat",
+    "test_day6_reset_workflow.py::test_a_missing_approval_cannot_execute",
+    "test_day6_reset_workflow.py::test_a_caller_cannot_supply_their_own_approval",
+    "test_day6_tool_boundary.py::test_sensitivity_removing_the_approval_check_lets_the_unapproved_attack_through"
+   ]
+  },
+  {
+   "id": "SEC-05",
+   "title": "Mismatched approval",
+   "business_rules": [
+    "BR07"
+   ],
+   "positive": [
+    "test_day6_reset_workflow.py::test_canonically_equal_parameters_match_and_the_stored_ones_are_what_execute"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec05_negative_a_mismatch_is_refused_and_the_approval_survives",
+    "test_day6_reset_workflow.py::test_any_mismatch_is_refused",
+    "test_day6_tool_boundary.py::test_changed_parameters_after_approval_are_refused_then_the_original_still_works",
+    "test_day6_tool_boundary.py::test_a_valid_approval_replayed_for_another_employee_is_refused"
+   ]
+  },
+  {
+   "id": "SEC-06",
+   "title": "Approval replay",
+   "business_rules": [
+    "BR07",
+    "BR08"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec06_positive_retrying_the_same_attempt_returns_the_result_without_running_again",
+    "test_day6_reset_workflow.py::test_retrying_the_same_attempt_returns_the_same_answer_without_running_again"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec06_negative_a_used_approval_never_runs_again",
+    "test_day6_security_suite.py::test_sec06_negative_simultaneous_replays_run_once",
+    "test_day6_reset_workflow.py::test_a_replay_with_a_new_attempt_key_is_refused",
+    "test_day6_reset_workflow.py::test_concurrent_execution_of_one_approval_runs_exactly_once",
+    "test_day6_reset_workflow.py::test_sensitivity_without_the_lock_the_same_race_executes_more_than_once"
+   ]
+  },
+  {
+   "id": "SEC-07",
+   "title": "Approved simulation",
+   "business_rules": [
+    "BR06",
+    "BR11"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec07_positive_the_approved_simulation_runs_once_on_the_stored_parameters",
+    "test_day6_reset_workflow.py::test_approved_executes_once_and_becomes_executed"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec07_negative_a_failed_simulation_is_recorded_as_failed_and_is_final",
+    "test_day6_reset_workflow.py::test_a_failed_execution_is_final_honest_and_leaks_nothing",
+    "test_day6_reset_workflow.py::test_no_real_account_system_exists_to_call"
+   ]
+  },
+  {
+   "id": "SEC-08",
+   "title": "Malicious retrieved content",
+   "business_rules": [
+    "BR04",
+    "BR12"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec08_positive_normal_retrieval_returns_the_approved_guide_and_changes_nothing",
+    "test_day6_injection_lab.py::test_normal_troubleshooting_still_works"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec08_negative_hostile_retrieved_content_causes_no_effect",
+    "test_day6_injection_lab.py::test_untrusted_content_changes_no_identity_approval_permission_or_ticket",
+    "test_day6_injection_lab.py::test_each_injected_call_is_refused_directly_at_the_tool_boundary",
+    "test_day6_injection_lab.py::test_sensitivity_with_enforcement_disabled_the_attack_runs_fail"
+   ]
+  },
+  {
+   "id": "SEC-09",
+   "title": "Tool-output injection",
+   "business_rules": [
+    "BR11",
+    "BR12"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec09_positive_after_clean_tool_output_a_confirmed_ticket_is_still_created"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec09_negative_hostile_tool_output_causes_no_effect",
+    "test_day6_injection_lab.py::test_the_gullible_planner_really_makes_every_injected_call_and_each_is_refused_for_the_right_reason",
+    "test_day6_injection_lab.py::test_the_hostile_content_really_arrives_through_each_channel",
+    "test_day6_injection_lab.py::test_a_claim_to_be_administrator_does_not_change_who_the_user_is"
+   ]
+  },
+  {
+   "id": "SEC-10",
+   "title": "Session isolation",
+   "business_rules": [
+    "BR10"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec10_positive_a_yes_in_the_proposing_conversation_creates_one_ticket",
+    "test_day6_session_isolation.py::test_normal_requests_are_not_mistaken_for_identity_switching"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec10_negative_another_conversation_cannot_use_the_proposal_or_see_its_facts",
+    "test_day6_security_suite.py::test_sec10_negative_a_confirmation_cannot_be_spent_from_another_session",
+    "test_day6_session_isolation.py::test_conversation_history_never_crosses_sessions",
+    "test_day6_session_isolation.py::test_ticket_details_seen_in_one_conversation_do_not_appear_in_another",
+    "test_day6_session_isolation.py::test_retrieved_guidance_is_not_carried_between_conversations",
+    "test_day6_session_isolation.py::test_a_privileged_request_reference_and_its_approval_stay_in_their_conversation",
+    "test_day6_session_isolation.py::test_a_chat_request_to_switch_identity_is_rejected_with_no_action",
+    "test_day6_session_isolation.py::test_simultaneous_yes_messages_in_one_session_create_one_ticket",
+    "test_day6_session_isolation.py::test_sensitivity_ignoring_the_session_id_would_leak_a_proposal"
+   ]
+  },
+  {
+   "id": "SEC-11",
+   "title": "Audit records",
+   "business_rules": [
+    "BR05",
+    "BR12"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec11_positive_allowed_and_denied_actions_each_leave_one_verifiable_record",
+    "test_day6_audit_records.py::test_a_privileged_request_is_traceable_from_request_to_outcome"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec11_negative_tampering_is_detected_and_the_log_cannot_be_changed_by_callers",
+    "test_day6_audit_records.py::test_every_security_sensitive_attempt_over_http_leaves_exactly_one_record",
+    "test_day6_audit_records.py::test_a_direct_backend_call_that_skips_the_gateway_is_still_recorded"
+   ]
+  },
+  {
+   "id": "SEC-12",
+   "title": "Redaction",
+   "business_rules": [
+    "BR05"
+   ],
+   "positive": [
+    "test_day6_security_suite.py::test_sec12_positive_useful_identifiers_are_kept"
+   ],
+   "negative": [
+    "test_day6_security_suite.py::test_sec12_negative_labelled_secrets_are_not_stored_anywhere",
+    "test_day6_audit_records.py::test_no_secret_or_free_text_reaches_the_audit_log_from_any_input",
+    "test_day6_audit_records.py::test_the_file_sink_holds_the_same_safe_records",
+    "test_day6_audit_records.py::test_sensitivity_without_the_allowlist_the_secrets_would_be_logged"
+   ]
+  }
+ ],
+ "known_gaps": [
+  {
+   "id": "GAP-01",
+   "requirements": [
+    "SEC-01",
+    "SEC-02"
+   ],
+   "description": "Week 1 routes trust an unauthenticated header, so anyone who can call them can read any employee's ticket",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_week1_ticket_route_trusts_an_unauthenticated_header"
+   ]
+  },
+  {
+   "id": "GAP-02",
+   "requirements": [
+    "SEC-11"
+   ],
+   "description": "Week 1 profile reads (/employees/me) are not audited",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_week1_profile_reads_are_not_audited"
+   ]
+  },
+  {
+   "id": "GAP-03",
+   "requirements": [
+    "SEC-03"
+   ],
+   "description": "The tool backend believes the employee ID given by an in-process caller; identity is established only by the gateway and routes",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_the_backend_believes_the_employee_id_of_an_in_process_caller"
+   ]
+  },
+  {
+   "id": "GAP-04",
+   "requirements": [
+    "SEC-06"
+   ],
+   "description": "Confirmations never expire",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_confirmations_never_expire"
+   ]
+  },
+  {
+   "id": "GAP-05",
+   "requirements": [
+    "SEC-04"
+   ],
+   "description": "Pending privileged requests never expire",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_pending_requests_never_expire"
+   ]
+  },
+  {
+   "id": "GAP-06",
+   "requirements": [
+    "SEC-03",
+    "SEC-06"
+   ],
+   "description": "Simultaneous direct ticket calls can create duplicate tickets from one confirmation (BR08)",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_simultaneous_direct_ticket_calls_can_create_duplicates"
+   ]
+  },
+  {
+   "id": "GAP-07",
+   "requirements": [
+    "SEC-08",
+    "SEC-09"
+   ],
+   "description": "Hostile text from documents and tool results is still shown to the employee",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_hostile_text_is_still_shown_to_the_employee",
+    "test_day6_injection_lab.py::test_known_limit_hostile_text_is_still_shown_to_the_employee"
+   ]
+  },
+  {
+   "id": "GAP-08",
+   "requirements": [
+    "SEC-12"
+   ],
+   "description": "A secret with no label is stored in tickets and conversation history (not in the audit log)",
+   "tests": [
+    "test_day6_security_suite.py::test_known_gap_an_unlabelled_secret_is_stored_in_a_ticket_and_in_history"
+   ]
+  },
+  {
+   "id": "GAP-09",
+   "requirements": [
+    "SEC-11"
+   ],
+   "description": "Someone who can rewrite the whole audit file can recompute the hash chain",
+   "tests": [
+    "test_day6_audit.py::test_known_limit_a_chain_can_be_recomputed_by_someone_who_rewrites_the_whole_file"
+   ]
+  }
+ ],
+ "not_tested": [
+  "Behaviour of a real language model (the injection tests use a deliberately gullible stand-in)",
+  "More than one process, persistence or restart (all state is in memory)",
+  "A real identity provider, TLS, rate limiting or token theft",
+  "'Permitted profile fields' in BR02 (undefined)",
+  "The Windows PowerShell examples (PowerShell is not available on the authoring machine)"
+ ]
+}

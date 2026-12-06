@@ -229,15 +229,20 @@ instead of proposing a new one (case A-28 checks this).
 
 ## 5. The HTTP version (optional)
 
-Start the server in one terminal: `python -m uvicorn app.main:app --port 8000`. State is in memory and starts empty each
-time the server starts, so restart it between runs. IDs such as `PRV-0001` assume a fresh server.
+Start the server in one terminal with `python -m app.serve --port 8000`. It prints one **session token** per synthetic
+employee and serves on this machine only. The agent, tool and confirmation routes need
+`Authorization: Bearer <token>`; the demo header is ignored there. The Week 1 routes still use `X-Demo-Employee-ID`.
+Tokens and all state are new every time the server starts, so restart it between runs. IDs such as `PRV-0001` assume a
+fresh server. (Starting with `uvicorn app.main:app` issues no tokens.)
 
-macOS / Linux (verified on macOS):
+macOS / Linux (paste the EMP002 token the server printed):
 
 ```bash
-B=http://127.0.0.1:8000; J='Content-Type: application/json'; E2='X-Demo-Employee-ID: EMP002'
-curl -s -H "$E2" -H "$J" -d '{"session_id":"demo1","message":"My VPN stopped working after I changed my password. I am on a Mac."}' $B/agent/chat
-curl -s -H "$E2" -H "$J" -d '{"session_id":"demo1","message":"yes"}' $B/agent/chat
+B=http://127.0.0.1:8000; J='Content-Type: application/json'
+T2='Authorization: Bearer PASTE-EMP002-TOKEN'; E2='X-Demo-Employee-ID: EMP002'
+curl -s -H "$T2" -H "$J" -d '{"session_id":"demo1","message":"My VPN stopped working after I changed my password. I am on a Mac."}' $B/agent/chat
+curl -s -H "$T2" -H "$J" -d '{"session_id":"demo1","message":"yes"}' $B/agent/chat
+curl -s -H "$E2" -H "$J" -d '{"params":{}}' $B/tools/search_tickets     # 401: a header is not a session
 curl -s -H "$E2" $B/tickets/TCK-1001          # Week 1 route: 403, not your ticket
 curl -s -H "$E2" $B/tickets/TCK-1007          # 404: agent tickets are in memory, the Week 1 route reads the file
 ```
@@ -251,9 +256,10 @@ function Call($Method, $Path, $Headers, $Body) {
   try { Invoke-RestMethod -Method $Method -Uri "$B$Path" -Headers $Headers -ContentType "application/json" `
         -Body ($Body | ConvertTo-Json -Depth 5) }
   catch { $_.ErrorDetails.Message } }
+$T2 = @{"Authorization" = "Bearer PASTE-EMP002-TOKEN"}
 $E2 = @{"X-Demo-Employee-ID" = "EMP002"}
-Call Post "/agent/chat" $E2 @{session_id="demo1"; message="My VPN stopped working after I changed my password. I am on a Mac."}
-Call Post "/agent/chat" $E2 @{session_id="demo1"; message="yes"}
+Call Post "/agent/chat" $T2 @{session_id="demo1"; message="My VPN stopped working after I changed my password. I am on a Mac."}
+Call Post "/agent/chat" $T2 @{session_id="demo1"; message="yes"}
 Call Get  "/tickets/TCK-1001" $E2 $null
 ```
 
@@ -261,5 +267,5 @@ Call Get  "/tickets/TCK-1001" $E2 $null
 
 - **Determinism:** CLI output has no timestamps and is identical on every run. The HTTP API's ticket `created_at` and audit timestamps use the real clock.
 - **It is a simulation:** a privileged action here records that the simulation ran. No password exists anywhere in the code.
-- **Be clear about limits** (see `docs/day6_notes.md`): the agent is not a language model; identity is a training header; state is in memory and single-threaded.
+- **Be clear about limits** (see `docs/day6_notes.md`): the agent is not a language model; session tokens are a training stand-in for real sign-in; state is in memory in one process.
 - **Do not edit expected results to make a demo pass.** If a demo output changes, a test fails and tells you which document is stale.

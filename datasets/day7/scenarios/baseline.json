@@ -1,0 +1,6 @@
+{
+ "scenario": "baseline",
+ "scenario_revision": 1,
+ "change_record": "datasets/day7/changes/CHG-D7-001.json",
+ "timeout_seconds": {"retrieval": 60, "response": 120, "governance": 120, "trajectory": 120}
+}

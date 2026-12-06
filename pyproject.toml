@@ -28,7 +28,7 @@ live = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["app*", "day3_lab*", "training_day4*", "training_day5*", "evaluators*"]
+include = ["app*", "day3_lab*", "training_day4*", "training_day5*", "evaluators*", "orchestrator*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

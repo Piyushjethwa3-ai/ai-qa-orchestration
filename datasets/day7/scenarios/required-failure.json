@@ -1,0 +1,18 @@
+{
+ "scenario": "required-failure",
+ "scenario_revision": 1,
+ "change_record": "datasets/day7/changes/CHG-D7-900.json",
+ "simulation": {
+  "type": "day5_retrieval_fault",
+  "fault": "obsolete-first",
+  "case_id": "R01",
+  "label": "SIMULATED CONDITION: Day 5 'obsolete-first' fault injected into retrieval for case R01. The failure is real for the faulted results and says nothing about the normal retriever.",
+  "expected_recommendation": "BLOCK"
+ },
+ "timeout_seconds": {
+  "retrieval": 60,
+  "response": 120,
+  "governance": 120,
+  "trajectory": 120
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "record_schema": "day7-change-v1",
+ "change_id": "CHG-D7-900",
+ "record_revision": 1,
+ "synthetic": true,
+ "classroom_drill": true,
+ "change_type": "knowledge_guide_revision",
+ "summary": "CLASSROOM DRILL record. It describes the Mac VPN guide as it is on disk, so that each simulated condition is the only thing wrong. It is not the change under review (that is CHG-D7-001).",
+ "guide": {
+  "doc_id": "KB-VPN-MAC-CURRENT",
+  "from_version": 2,
+  "to_version": 3,
+  "content_sha256": "29efbea0d6a0c9ce0bfdca972df64baf93c64e41b5a4600e8c26a5d28f7e9276"
+ }
+}
