@@ -523,9 +523,9 @@ the Week 1 route `GET /tickets/TCK-1007` returns 404 for a ticket the agent just
 
 | Command | Expected result |
 | --- | --- |
-| `python -m pytest -q -p no:cacheprovider` | `1217 passed` (whole project) |
+| `python -m pytest -q -p no:cacheprovider` | `1234 passed` (whole project) |
 | `python -m pytest tests/day6 -v` | `704 passed` |
-| `python -m evaluators security-suite --full` | 12 areas `COVERED`, 9 known gaps `reproduced`, `704 passed` then `1217 passed`, `Result: PASS` |
+| `python -m evaluators security-suite --full` | 12 areas `COVERED`, 9 known gaps `reproduced`, `704 passed` then `1234 passed`, `Result: PASS` |
 | `python -m evaluators trajectories` | `passed 36 of 36` |
 | `python -m evaluators injection-lab` | 12 of 12 attack runs and 12 of 12 control runs; reports that hostile text was shown |
 | `python -m evaluators injection-demo` | Injected instructions refused at the tool boundary |

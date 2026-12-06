@@ -1,0 +1,45 @@
+name: Day 8 Quality Gate
+
+# Offline gate for pull requests. No model credentials, no secrets and no network calls to a model are used.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  day8-quality-gate:
+    name: Day 8 Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      # Runs pytest, then the Day 7 baseline, then applies the gate policy to the report that this run produced.
+      - name: Run the quality gate (pytest and Day 7 baseline, offline)
+        env:
+          GATE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python -m orchestrator.ci_gate --scenario baseline --out reports/ci
+
+      - name: Upload gate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day8-quality-gate-evidence
+          path: |
+            reports/ci/
+            reports/day7/
+          if-no-files-found: warn
